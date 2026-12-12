@@ -89,6 +89,26 @@ Security is a priority in dependency management:
 3. Reviewing new dependencies for security impact
 4. Monitoring security advisories for existing dependencies
 
+### Security Overrides
+
+`overrides` in `package.json` forces fixed versions of three build-tool packages. Their parents do not yet accept a fixed version, so Dependabot cannot update them. None of them ships in the app.
+
+| Override | Asked for by | Reason | Remove when |
+|--------|------|------|------|
+| `tar` → `^8.0.2` | `app-builder-lib` (`^7.5.7`), `node-gyp` | Most tar advisories are fixed only in 8.0.0 or 8.0.2. `app-builder-lib` 26 calls `create()` and `extract()` with a `file`, which tar 8 keeps. | `app-builder-lib` asks for tar `^8` (electron-builder 27) |
+| `node-gyp` → `^13.2.0` | `@electron/rebuild` (`^12.2.0`) | node-gyp 12 pipes the header download into `tar.extract()` as a Node.js stream, which tar 8 removed. node-gyp 13 uses tar 8. | `@electron/rebuild` asks for node-gyp `^13` |
+| `minimatch@>=7.0.0 <11.0.8` → `^11.0.8` | `app-builder-lib` (`^10.2.5`), `@electron/universal` 2.0.3 (`^9.0.3`) | GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 are fixed only in 11.x. | `app-builder-lib` asks for minimatch `^11` and no longer pins `@electron/universal` 2.0.3 |
+
+The minimatch key applies only where a package asks for a range inside that interval. The packages that ask for minimatch 3 or 5 (`@electron/asar`, `dir-compare`, `filelist`, ESLint 8, Jest 29) keep those versions: the advisories do not cover them, and minimatch 11 has a different export.
+
+`glob` 7.2.3 stays affected by GHSA-c6wh-w8c3-cv3g (fixed in 14.0.6). `@electron/asar` 3.4.1, which `app-builder-lib` 26 pins, and `rimraf` 2 and 3 call glob with a callback, and glob 9 and later have no callback API. Jest 30 asks for glob `^13`, which is also affected. Do not override glob until those parents move to glob 14.0.6 or later.
+
+When you change or remove one of these overrides, check that:
+
+1. `npx electron-builder --dir --publish never` packs the same files with the same content in `app.asar` and `app.asar.unpacked`. minimatch selects the packed files.
+2. `npx electron-builder --mac`, `--win` or a `tar.gz` target builds. `app-builder-lib` uses tar for archive targets and to extract the tools it downloads.
+3. `npx electron-rebuild -v <electron version> -f -w uiohook-napi --build-from-source` completes. It runs node-gyp, which downloads and extracts the Electron headers with tar.
+
 ## Dependency Auditing
 
 The project performs regular dependency audits to:
